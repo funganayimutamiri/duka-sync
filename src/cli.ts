@@ -11,14 +11,20 @@ const { values } = parseArgs({
   },
 });
 
-console.log(
-  formatSummary(
-    runSimulation({
-      seed: Number(values.seed),
-      devices: Number(values.devices),
-      items: Number(values.items),
-      steps: Number(values.steps),
-      dropChance: Number(values.drop),
-    }),
-  ),
-);
+try {
+  console.log(
+    formatSummary(
+      runSimulation({
+        seed: Number(values.seed),
+        devices: Number(values.devices),
+        items: Number(values.items),
+        steps: Number(values.steps),
+        dropChance: Number(values.drop),
+      }),
+    ),
+  );
+} catch (err) {
+  if (!(err instanceof RangeError)) throw err;
+  console.error(`error: ${err.message}`);
+  process.exitCode = 2;
+}

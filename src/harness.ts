@@ -46,6 +46,29 @@ export interface SimSummary {
 }
 
 /**
+ * Throws a RangeError naming the first bad option. A NaN step count or a drop
+ * chance of 2 would otherwise produce a report that looks plausible and means
+ * nothing.
+ */
+export function validateOptions(o: SimOptions): void {
+  const integer = (name: keyof SimOptions, min: number) => {
+    if (!Number.isInteger(o[name]) || o[name] < min) {
+      throw new RangeError(`${name} must be an integer >= ${min}, got ${o[name]}`);
+    }
+  };
+  const chance = (name: keyof SimOptions) => {
+    if (!(o[name] >= 0 && o[name] <= 1)) throw new RangeError(`${name} must be between 0 and 1, got ${o[name]}`);
+  };
+  if (!Number.isInteger(o.seed)) throw new RangeError(`seed must be an integer, got ${o.seed}`);
+  integer('devices', 2);
+  integer('items', 1);
+  integer('steps', 0);
+  chance('dropChance');
+  chance('toggleChance');
+  chance('editChance');
+}
+
+/**
  * Field agents' phones sharing a small inventory. Phones edit while offline,
  * drift in and out of coverage, and sync pairwise over a link that drops
  * messages. At the end everyone comes back online on a clean link ("heal") and
@@ -53,6 +76,7 @@ export interface SimSummary {
  */
 export function runSimulation(partial: Partial<SimOptions> = {}): SimSummary {
   const options = { ...DEFAULT_OPTIONS, ...partial };
+  validateOptions(options);
   const rng = new Rng(options.seed);
   const devices = Array.from({ length: options.devices }, (_, i) => new Device(`d${i}`));
   const hub = devices[0]!;

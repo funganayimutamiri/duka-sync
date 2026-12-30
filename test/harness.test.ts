@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runSimulation } from '../src/harness.ts';
+import { runSimulation, type SimOptions } from '../src/harness.ts';
 
 test('the same seed replays the same run', () => {
   const a = runSimulation({ seed: 7, steps: 400 });
@@ -29,4 +29,29 @@ test('wire accounting is internally consistent', () => {
   assert.ok(s.wire.perCompletedSync.mean <= s.wire.perCompletedSync.max);
   assert.ok(s.wire.perCompletedSync.p95 <= s.wire.perCompletedSync.max);
   assert.equal(s.syncs.attempted, s.syncs.completed + s.syncs.dropped);
+});
+
+test('invalid options are rejected before anything runs', () => {
+  const bad: Partial<SimOptions>[] = [
+    { seed: Number.NaN },
+    { seed: 1.5 },
+    { devices: 0 },
+    { devices: 1 },
+    { items: 0 },
+    { steps: Number.NaN },
+    { steps: -1 },
+    { steps: 2.5 },
+    { dropChance: 2 },
+    { dropChance: -0.1 },
+    { toggleChance: Number.NaN },
+    { editChance: 1.01 },
+  ];
+  for (const options of bad) {
+    assert.throws(() => runSimulation(options), RangeError, JSON.stringify(options, (_, v) => (Number.isNaN(v) ? 'NaN' : v)));
+  }
+});
+
+test('boundary options are accepted', () => {
+  const s = runSimulation({ seed: -3, devices: 2, items: 1, steps: 0, dropChance: 1, toggleChance: 0, editChance: 1 });
+  assert.equal(s.converged, true);
 });
