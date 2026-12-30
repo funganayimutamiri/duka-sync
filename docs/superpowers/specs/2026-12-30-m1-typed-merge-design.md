@@ -157,7 +157,7 @@ The workload records intent rather than results. Proportions are unchanged from 
 
 Bootstrap is unchanged in shape. The hub creates each `item:NNN` with a `set` for `name` and `price` and an `adjust` from zero for its initial stock, then every phone pulls once. The oracle treats these like any other op.
 
-`SimOptions` gains `targetEdits`. When it is set, the main loop runs until that many local edits have been made rather than for a fixed number of steps. Bootstrap writes do not count. The bar uses `targetEdits: 50_000`.
+`SimOptions` gains `targetEdits`. When it is set, the main loop runs until that many local edits have been made rather than for a fixed number of steps. Bootstrap writes do not count. `validateOptions` rejects a `targetEdits` that is set but is not an integer of at least 1, as it already rejects other bad options. The bar uses `targetEdits: 50_000`.
 
 ### Oracle (`src/oracle.ts`)
 

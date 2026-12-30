@@ -32,7 +32,7 @@
 | `src/cli.ts` | modify | `--edits` flag |
 | `package.json` | modify | `bar` script |
 | `test/crdt/*.test.ts`, `test/device.test.ts`, `test/causality.test.ts`, `test/oracle.test.ts`, `test/properties.test.ts` | create | see tasks |
-| `test/sync.test.ts`, `test/harness.test.ts` | modify | typed API, new summary |
+| `test/sync.test.ts`, `test/harness.test.ts`, `test/cli.test.ts` | modify | typed API, new summary, `--edits` |
 | `test/merge.test.ts` | delete | |
 
 ---
@@ -518,7 +518,7 @@ git commit -m "Add an oracle that recomputes expected state from full version ve
 ### Task 7: Harness: intent workload, write log, oracle check
 
 **Files:**
-- Modify: `src/harness.ts`, `src/cli.ts`, `test/harness.test.ts`
+- Modify: `src/harness.ts`, `src/cli.ts`, `test/harness.test.ts`, `test/cli.test.ts`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -529,13 +529,16 @@ Rewrite `test/harness.test.ts`:
 4. Wire accounting is internally consistent (as today).
 5. `targetEdits: 500` gives a run where the summary's total edits is exactly 500.
 6. Conflicts are exercised: across seeds 1 to 5, the sum of `conflicts.resolvedByWrite` is above 0.
+7. Keep the existing "invalid options are rejected" and "boundary options are accepted" tests, and add `{ targetEdits: 0 }`, `{ targetEdits: 1.5 }` and `{ targetEdits: Number.NaN }` to the rejected list.
+
+In `test/cli.test.ts`, add `['--edits', 'abc']` to the invalid-flag cases, and a case where `--edits 300` exits 0 and reports 300 local edits.
 
 - [ ] **Step 2: Implement**
 
 - Item ids become `item:001`, and every `Device` is built with `SHOP_SCHEMA`.
 - Wrap each device write in a helper that logs `{ op, seen }` to the write log. `seen` is `device.versionVector()` taken just before the write.
 - Workload per the spec's table. For a price change, before writing, note whether the device's register currently has more than one live value. If it does, count `conflicts.resolvedByWrite++`.
-- `targetEdits?: number` in `SimOptions`. When set, loop `while (edits < targetEdits)`; otherwise loop over `steps` as today.
+- `targetEdits?: number` in `SimOptions`. When set, loop `while (edits < targetEdits)`; otherwise loop over `steps` as today. `validateOptions` rejects a `targetEdits` that is set but is not an integer of at least 1.
 - After heal: `expected = expectedState(log, SHOP_SCHEMA)`, then `compare` for every device, summing `oracle.mismatches`. Count `conflicts.openAfterHeal` from the hub's `conflicts().length`. Sum `syncs.rejected` from `SyncResult.rejected`.
 - The summary's stock block becomes `{ intended, converged, driftUnits, itemsWithDrift }`.
 - Update `formatSummary`: remove the LWW line and add the spec's new lines. Keep the wire block.
@@ -553,7 +556,7 @@ Expected: every test passes, and the sim shows `stock drift 0 units on 0/20 item
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/harness.ts src/cli.ts test/harness.test.ts
+git add src/harness.ts src/cli.ts test/harness.test.ts test/cli.test.ts
 git commit -m "Drive the harness with intent ops and check every replica against the oracle"
 ```
 
