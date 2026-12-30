@@ -1,56 +1,88 @@
-# offline-sync
+# duka-sync
+
+An offline-first sync engine for informal retail. *Duka* is Swahili for shop.
 
 ## Problem
 
-Field agents, shopkeepers and health workers edit shared records on phones that are offline for hours or days. They reconnect in any order, sometimes phone-to-phone and often over 2G links that drop mid-transfer. The system has to end up with one agreed state without losing anyone's work and without spending more data than a prepaid bundle allows.
+Several staff in a shop or warehouse share one inventory from their phones. Coverage in a market is patchy, so each phone is offline for hours or days, records sales, restocks and price changes while it is cut off, and reconnects in any order over 2G links that drop mid-message. The system has to end up with one agreed state that keeps what every person meant, protect invariants like "stock never goes negative" while the phones cannot see each other, and do it without spending more data than a prepaid bundle allows.
 
-## The hardest engineering problem
+Everything is tested on one machine against a seeded simulator. There is no network, no Docker and no account, and all data is generated from a seed, so every claim below is a number anyone can reproduce.
 
-**Merging concurrent offline edits so that what people meant survives, not just so that the replicas agree.**
+## The hard problems
 
-Getting the replicas to agree is easy. Last-writer-wins does it and is implemented here. But LWW silently throws away concurrent work. If two agents each sell 3 units while offline, both write `stock = 7`, and one sale disappears. A real solution needs a merge rule per field type (counters, sets, registers, deletes), causal metadata that can tell "concurrent" from "later", and some way to protect invariants such as "stock ≥ 0" while the network is partitioned. Merging alone cannot protect those invariants; it takes reservations made before going offline, or compensation afterwards. All of it has to fit in a per-sync byte budget.
+Getting replicas to agree is easy. Last-writer-wins does it and is what this repository does today. Four harder problems sit behind it, and they interact:
 
-The stub is in [`src/merge.ts`](src/merge.ts) (`incomingWins`). The harness measures what LWW costs as **stock drift**: the gap between the stock everyone intended and the stock the replicas converge to.
+1. **Merge semantics.** Two agents who each sell 3 units offline both write `stock = 7` under LWW, and one sale disappears. Capturing intent needs a merge rule per field type, causal metadata that can tell "concurrent" from "later", and true conflicts surfaced to a person instead of resolved silently.
+2. **Invariants under partition.** Merging cannot stop two offline phones selling the last unit twice. That takes stock reservations handed out before going offline, or compensation afterwards.
+3. **A byte budget.** JSON costs about 119 bytes per op. A 2G link that drops a third of messages forces a compact encoding and resumable, capped transfers.
+4. **Compaction.** Logs only grow. Knowing when every device has seen an op, so it can be forgotten, is hard when some phones stay offline for weeks.
 
-## Proposed bar (one machine)
+## Where it stands
 
-With 20 devices, 50,000 seeded edits, random pairwise reconnects and a 30% per-message drop rate:
+Seed 42, today's LWW engine:
 
-1. every replica converges to a byte-identical state after heal;
-2. **zero stock drift**: for every item, converged stock equals the initial stock plus all intended movements;
-3. no item's converged stock is negative, even though sales happen offline (this needs reservations, not just merging);
-4. no single sync message exceeds 4 KB (larger deltas are chunked and resumed after a drop), and mean cost is ≤ 24 bytes per delivered op;
-5. the whole run finishes in under 60 seconds.
+| | default run | M1 bar scale |
+| --- | ---: | ---: |
+| devices / edits / drop rate | 5 / 2,112 / 15% | 20 / 49,974 / 30% |
+| converged after heal | yes | yes |
+| stock lost under LWW | 331 units on 18/20 items | **4,988 units on 20/20 items** |
+| bytes per delivered op | 116 | 119 |
+| largest single sync | 20 KB | 150 KB |
+| wall time | 1.6 s | **245 s** |
 
-At seed 42 the scaffold meets (1) and (5). It fails (2) badly (331 units lost on 18/20 items) and does not attempt (3) or (4): it averages about 116 bytes/op and the largest message is about 20 KB.
+At bar scale the engine is four times over its time budget before any merge metadata is added. A profile puts 53% of the time in recomputing version vectors with `GROUP BY` over the whole log on every call, and most of the rest in re-preparing SQL statements per row.
+
+## Roadmap
+
+Each milestone is a self-contained piece of work with a pass/fail bar checked by a script. The detailed design for each lives in [`docs/superpowers/specs/`](docs/superpowers/specs/).
+
+| | Milestone | Bar |
+| --- | --- | --- |
+| **M1** | **Typed merge.** Counters, multi-value registers and add-wins sets as op-based CRDTs on the existing log; conflicts surfaced; a causality check on every batch; an independent oracle in the harness | Zero stock drift and zero oracle mismatches at 20 devices, 50,000 edits and 30% drops, in under 60 s |
+| M2 | **Escrow and recounts.** The hub grants stock reservations before devices go offline and rebalances on sync. Decide what a physical recount means when other phones' sales have not synced yet | Converged stock never negative; refused offline sales measured and reported |
+| M3 | **Wire budget.** Compact binary encoding and resumable transfer in chunks that are causal prefixes | No message over 4 KB; at most 24 bytes per delivered op |
+| M4 | **Compaction and deletes.** Garbage-collect ops once causally stable, a policy for devices gone for weeks, and real tombstones | Log size bounded in steady state; a device returning after 30 days is handled by a tested policy |
+| M5 | **Live simulator UI.** Watch 20 phones partition, diverge and heal; replay any seed | The visual replay matches the CLI summary exactly |
+| M6 | **Phone-to-phone sync and a PWA client.** The storage-agnostic core running in a browser | The same oracle passes with mixed hub and peer syncs |
+
+Two things are deliberately pushed out of M1:
+
+- **Deletes wait for M4.** Until then an item is retired by setting an `archived` register. A real delete needs a tombstone, and knowing when a tombstone can be forgotten is the compaction problem.
+- **Recounts wait for M2.** A recount captures physical stock at a moment in real time, but phone clocks cannot be trusted. Merging a recount by causal context alone double-counts sales that physically happened before the count but had not synced yet. That is an open design question, so it gets its own milestone.
+
+## Requirements
+
+- Node 22.6 or later (built and tested on 22.14). TypeScript runs directly via `--experimental-strip-types`, and storage uses the built-in `node:sqlite`. Both are experimental in Node 22, so the warning is suppressed.
+- No runtime dependencies. Dev dependencies are `typescript` (type checking only) and `@types/node`.
+
+## Run
+
+```sh
+npm install
+npm test                                   # typecheck, then every test
+npm run sim                                # seed 42, default size
+npm run sim -- --seed 7 --devices 8 --steps 10000 --drop 0.3
+npm run sim -- --devices 20 --steps 71500 --drop 0.3    # M1 bar scale (~50,000 edits)
+```
 
 ## What is here
 
 | File | What it does |
 | --- | --- |
 | `src/types.ts` | Record model: field-level `Op`s identified by `(device, seq)` and ordered by a Lamport clock |
-| `src/device.ts` | A simulated phone with its own SQLite DB: an append-only change log, the materialised state, and the version vector |
-| `src/merge.ts` | The single conflict rule (LWW) and the **HARD PROBLEM** stub note |
-| `src/sync.ts` | A three-message exchange between two devices, with bytes counted per message |
+| `src/device.ts` | A simulated phone with its own SQLite database: an append-only change log, the materialised state, and the version vector |
+| `src/merge.ts` | The single conflict rule (LWW), marked **HARD PROBLEM (stub)** |
+| `src/sync.ts` | A three-message anti-entropy exchange between two devices, with bytes counted per message |
 | `src/link.ts` | A lossy link that cuts messages at a random byte offset |
 | `src/harness.ts` | Seeded simulation: offline edits, connectivity flapping, dropped syncs, final heal, report |
 | `src/cli.ts` | Runs the harness and prints the summary |
 
 Each batch of ops is applied in one SQLite transaction, and ops the receiver already holds are skipped. A message cut in transit is never applied, and a repeated delivery has no effect.
 
-## Run
+## Origin
 
-```sh
-npm test                                   # from repo root: all packages
-npm test -w offline-sync                   # just this one
-npm run sim:offline-sync                   # seed 42
-npm run sim:offline-sync -- --seed 7 --devices 8 --steps 10000 --drop 0.3
-```
+This started as one of five backend scaffolds built around infrastructure constraints common across African markets. It was chosen to grow because its hard problems are the deepest of the five and every one of them can be measured on one machine with no outside data.
 
-## Deliberately not done
+## Licence
 
-- **Merge semantics** (the hard problem above). LWW only.
-- **Compact wire encoding.** Messages are plain JSON, which is why bytes per op are high. Counting is honest; the encoding is not tuned.
-- **Resumable transfer.** A cut message is resent in full next time. There is no chunking and no budget cap.
-- **Log compaction.** Change logs only grow. Knowing when every device has seen an op, so that it can be discarded, is its own problem when some devices stay offline for weeks.
-- **Schema evolution, auth, and partial replication** (each device holds everything).
+[MIT](LICENSE)
