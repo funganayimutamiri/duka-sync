@@ -1,11 +1,21 @@
 {
-  "name": "offline-sync",
-  "version": "0.0.0",
+  "name": "duka-sync",
+  "version": "0.1.0",
   "private": true,
+  "description": "Offline-first sync engine for informal retail: typed merge, invariants under partition, and a 2G byte budget, measured against a seeded harness.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test-reporter=spec --test \"test/**/*.test.ts\"",
+    "test": "npm run typecheck && npm run test:unit",
+    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test-reporter=spec --test \"test/**/*.test.ts\"",
     "sim": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/cli.ts",
     "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "~5.9.3"
+  },
+  "engines": {
+    "node": ">=22.6.0"
   }
 }

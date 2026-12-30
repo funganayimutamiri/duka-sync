@@ -180,7 +180,7 @@ export function formatSummary(s: SimSummary): string {
   const n = (x: number) => x.toLocaleString('en-GB');
   const editsTotal = s.edits.stock + s.edits.price + s.edits.note;
   return [
-    `offline-sync simulation  seed=${o.seed}  devices=${o.devices}  items=${o.items}  steps=${n(o.steps)}  drop=${o.dropChance}`,
+    `duka-sync simulation  seed=${o.seed}  devices=${o.devices}  items=${o.items}  steps=${n(o.steps)}  drop=${o.dropChance}`,
     ``,
     `activity`,
     `  local edits            ${n(editsTotal)}  (stock ${n(s.edits.stock)}, price ${n(s.edits.price)}, note ${n(s.edits.note)})`,
