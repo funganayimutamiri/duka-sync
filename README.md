@@ -52,7 +52,7 @@ Two things are deliberately pushed out of M1:
 
 ## Requirements
 
-- Node 22.6 or later (built and tested on 22.14). TypeScript runs directly via `--experimental-strip-types`, and storage uses the built-in `node:sqlite`. Both are experimental in Node 22, so the warning is suppressed.
+- Node 22.13 or later (tested on 22.13, 22.14 and 24). TypeScript runs directly via `--experimental-strip-types`, and storage uses the built-in `node:sqlite`, which only loads without a flag from 22.13. Both are experimental in Node 22, so the warning is suppressed.
 - No runtime dependencies. Dev dependencies are `typescript` (type checking only) and `@types/node`.
 
 ## Run
@@ -62,7 +62,7 @@ npm install
 npm test                                   # typecheck, then every test
 npm run sim                                # seed 42, default size
 npm run sim -- --seed 7 --devices 8 --steps 10000 --drop 0.3
-npm run sim -- --devices 20 --steps 71500 --drop 0.3    # M1 bar scale (~50,000 edits)
+npm run sim -- --devices 20 --steps 71500 --drop 0.3    # M1 bar scale (~50,000 edits); about 4 minutes until M1 Task 1
 ```
 
 ## What is here
